@@ -11,6 +11,10 @@ on:
       - "addons/**"
       - "assets/**"
       - "data/**"
+      - "deploy/**"
+      - "server/**"
+      - "package.json"
+      - "package-lock.json"
       - "scenes/**"
       - "src/**"
       - "tests/r2_release_manifest.test.mjs"
@@ -38,6 +42,7 @@ env:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     name: Build and publish content-addressed PCK
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -196,11 +201,27 @@ jobs:
               --only-show-errors
           fi
 
-          aws s3 cp build/r2-release/release.json "s3://${R2_BUCKET_NAME}/${RELEASE_MANIFEST_KEY}" \
-            --endpoint-url "$RESOLVED_R2_ENDPOINT" \
-            --content-type application/json \
-            --cache-control "public,max-age=31536000,immutable" \
-            --only-show-errors
+          if aws s3api head-object --bucket "$R2_BUCKET_NAME" --key "$RELEASE_MANIFEST_KEY" \
+            --endpoint-url "$RESOLVED_R2_ENDPOINT" >/dev/null 2>&1; then
+            existing="$RUNNER_TEMP/immutable-release.json"
+            aws s3 cp "s3://${R2_BUCKET_NAME}/${RELEASE_MANIFEST_KEY}" "$existing" \
+              --endpoint-url "$RESOLVED_R2_ENDPOINT" --only-show-errors
+            node -e '
+              const fs = require("node:fs");
+              const previous = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const next = JSON.parse(fs.readFileSync("build/r2-release/release.json", "utf8"));
+              if (JSON.stringify(previous) !== JSON.stringify({...next, published_at: previous.published_at})) {
+                throw new Error("This commit already has a different immutable release; publish a new commit.");
+              }
+            ' "$existing"
+            cp "$existing" build/r2-release/current.json
+          else
+            aws s3 cp build/r2-release/release.json "s3://${R2_BUCKET_NAME}/${RELEASE_MANIFEST_KEY}" \
+              --endpoint-url "$RESOLVED_R2_ENDPOINT" \
+              --content-type application/json \
+              --cache-control "public,max-age=31536000,immutable" \
+              --only-show-errors
+          fi
           aws s3 cp build/r2-release/current.json "s3://${R2_BUCKET_NAME}/${CURRENT_MANIFEST_KEY}" \
             --endpoint-url "$RESOLVED_R2_ENDPOINT" \
             --content-type application/json \
@@ -227,8 +248,9 @@ jobs:
             local label="$2"
             local headers="$RUNNER_TEMP/r2-${label}-headers.txt"
             for attempt in {1..10}; do
-              curl --fail --silent --show-error \
+              curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 20 \
                 --header "Origin: $WEB_ORIGIN" \
+                --range 0-0 \
                 --dump-header "$headers" \
                 --output /dev/null \
                 "$url"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Promote a verified QueueQuest Web release
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/queuequest-deploy/deploy.sh
+TimeoutStartSec=25min
+Nice=10

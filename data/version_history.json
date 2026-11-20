@@ -1,9 +1,16 @@
 {
   "scheme": "QQ-MAJOR.MINOR.PATCH",
-  "current_version": "QQ-1.0.0",
+  "current_version": "QQ-1.0.1",
   "history_note_ja": "QQ-0.9.2以前の番号は、正式な番号運用前のGit履歴から再構成した推定版です。",
   "history_note_en": "Versions through QQ-0.9.2 are estimated milestones reconstructed from Git history before formal versioning began.",
   "releases": [
+    {
+      "version": "QQ-1.0.1", "date": "2026-11-20",
+      "title_ja": "Web版の公開を自動化",
+      "title_en": "Automated web releases",
+      "changes_ja": ["テスト済みのWebサーバーと同じコミットのゲームデータを組み合わせて公開します。進行・対戦ルール・ランキングは変更していません。"],
+      "changes_en": ["Deploy the tested web server and its matching game data together. Progress, multiplayer rules, and rankings are unchanged."]
+    },
     {
       "version": "QQ-1.0.0", "date": "2026-10-31",
       "title_ja": "Web対戦のサンドボックス",

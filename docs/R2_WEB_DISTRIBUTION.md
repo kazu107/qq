@@ -2,7 +2,7 @@
 
 Godot Web版は、役割を次のように分離して配信します。
 
-- Heroku (`https://masterqueue.kazu107.xyz`): HTML、JavaScript、WASM、WebRTCシグナリング
+- Contabo / Coolify (`https://masterqueue.kazu107.xyz`): HTML、JavaScript、WASM、WebRTCシグナリング
 - Cloudflare R2 (`https://qq.kazu107.xyz`): 大容量のPCK
 - GitHub Actions: ソースからPCKを生成し、R2へアップロード
 
@@ -74,7 +74,7 @@ Actions Variables:
 4. PCK、コミット別マニフェスト、`current.json`の順にR2へアップロードする。
 5. 公開URL、内容、Herokuオリジン向けCORSを検証する。
 
-HerokuのGitHub自動デプロイは従来どおり利用します。R2公開処理が一時的に遅れても、`current.json`は直前の正常なPCKを示すため、公開中のゲームは継続して起動できます。
+本番のCoolifyはGitHub Actionsに成功した同一コミットのサーバーとPCKを配信します。起動中のコンテナは`releases/<git-commit>.json`を参照するため、R2の次の版を公開しても、コンテナを切り替えるまでは現在の版のまま起動します。VPS側の運用は[`CONTABO_DEPLOY.md`](CONTABO_DEPLOY.md)を参照してください。
 
 `build/web/index.pck`はGit管理およびHeroku slugから除外し、GitHub Actionsがソースから生成してR2へ直接配置します。ローカルのWebビルドでは同じパスへ生成できますが、Gitには追加されません。
 
@@ -89,4 +89,4 @@ powershell -ExecutionPolicy Bypass -File tools\serve_web.ps1
 
 ## ロールバック
 
-問題のない過去の`releases/<git-commit>.json`と同じ内容を`releases/current.json`へ再配置すると、HTMLやHerokuを再デプロイせずにPCKを戻せます。Web対戦ではゲーム内容のハッシュを照合するため、異なる内容のクライアントは同じルームへ参加できません。
+本番のロールバックはコンテナ単位で行います。`current.json`の差し戻しだけでは本番コンテナは変わりません。R2の世代を削除するときは、公開中のコミットとロールバック予定のコミットが使用するマニフェスト・PCKを残してください。Web対戦ではゲーム内容のハッシュを照合するため、異なる内容のクライアントは同じルームへ参加できません。

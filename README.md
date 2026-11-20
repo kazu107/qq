@@ -16,14 +16,14 @@ Godot 4.6 / GDScriptで実装しているリアルタイムカードタクティ
 
 EOS SDK、Client Secret、LANポート開放は不要です。Web対戦はWeb版をHTTPSで開き、片方がルームを作成して6文字のコードを相手へ共有します。
 
-## WebビルドとHeroku
+## Webビルドと公開
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build_web.ps1
 powershell -ExecutionPolicy Bypass -File tools\serve_web.ps1
 ```
 
-Herokuはルートの`package.json`と`Procfile`を検出し、`build/web`を配信しながら`/signal`でWebRTC接続を仲介します。詳細は`docs/ONLINE_MULTIPLAYER.md`と`docs/web_build.md`を参照してください。
+本番はContabo VPS上のCoolifyで`build/web`と`/signal`を提供し、PCKをCloudflare R2から配信します。`main`へpushした後、CIとR2公開が成功した版が自動反映されます。運用は[`docs/CONTABO_DEPLOY.md`](docs/CONTABO_DEPLOY.md)を参照してください。
 
 ## 構成
 
@@ -31,7 +31,7 @@ Herokuはルートの`package.json`と`Procfile`を検出し、`build/web`を配
 - `scenes/`: 各画面とテスト用シーン。
 - `data/`: カード、敵、遺物、イベント、ローカライズJSON。
 - `assets/`: カード画像、立ち絵、効果音。
-- `server/`: Heroku用静的配信・WebRTCシグナリングサーバー。
+- `server/`: 静的配信・WebRTCシグナリングサーバー。
 - `tests/`: smoke testと検証スクリプト。
 
 ## アカウント（Web版）
