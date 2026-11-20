@@ -8,15 +8,14 @@ const { promisify } = require("node:util");
 async function main() {
   if (process.platform !== "linux") return;
   const version = "4.6.2-stable", name = `Godot_v${version}_linux.x86_64.zip`, executable = name.slice(0, -4);
+  // Digest published with this asset by godotengine/godot-builds.
+  const sha256 = "30e6b6d141f0cd5bebd629ad1d0ef1324e60091bb20662d026b402ba58c59937";
   const root = path.join(__dirname, "vendor");
   await fs.mkdir(root, { recursive: true });
-  const release = await (await fetch(`https://api.github.com/repos/godotengine/godot-builds/releases/tags/${version}`, { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "QueueQuest-build" } })).json();
-  const asset = release.assets?.find(item => item.name === name);
-  if (!asset || !/^sha256:[a-f0-9]{64}$/.test(asset.digest || "")) throw new Error("Official Godot asset digest is unavailable");
-  const response = await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(120000) });
+  const response = await fetch(`https://github.com/godotengine/godot-builds/releases/download/${version}/${name}`, { signal: AbortSignal.timeout(120000) });
   if (!response.ok) throw new Error("Godot runtime download failed");
   const zip = Buffer.from(await response.arrayBuffer());
-  if (zip.length > 100000000 || "sha256:" + createHash("sha256").update(zip).digest("hex") !== asset.digest) throw new Error("Godot runtime digest mismatch");
+  if (zip.length > 100000000 || createHash("sha256").update(zip).digest("hex") !== sha256) throw new Error("Godot runtime digest mismatch");
   // Extract only the named executable; never apply archive paths to the filesystem.
   const archive = path.join(root, "godot.zip");
   await fs.writeFile(archive, zip);
