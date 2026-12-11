@@ -65,6 +65,8 @@ func _command(arguments: Array) -> void:
 			Game.stash_active_run_for_hub()
 		SaveManager.save_game(Game.current_screen_hint)
 		if bool(payload.get("sync", false)): CloudSession.sync_now()
+	elif String(payload.get("action", "")) == "cloud_heartbeat_fixture":
+		if not CloudSession._busy and CloudSession.state in ["ready", "offline"]: CloudSession._heartbeat()
 	elif String(payload.get("action", "")) == "network_connect":
 		Game.settings["developer_mode"]=false
 		if payload.get("host",false):NetworkManager.host_online_lobby("Host","balanced",String(payload["room"]),0,false,3,2)

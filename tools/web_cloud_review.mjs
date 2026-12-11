@@ -19,7 +19,9 @@ async function device(owner='') {
  const context=await browser.newContext({viewport:{width:1440,height:900}});
  const state={context,owner,offline:false};
  devices.push(state);
- await context.route('**/api/account',route=>route.fulfill({json:{available:true,authenticated:!!state.owner,needsUsername:false,user:state.owner?{id:state.owner,username:state.owner===ownerA?'CloudA':'CloudB'}:null,csrfToken:'test-only',providers:[{id:'google',enabled:true},{id:'github',enabled:true}]}}));
+ await context.route('**/api/account',route=>state.accountOffline
+    ? route.fulfill({status:503,json:{available:false,authenticated:false,reason:'temporarily_unavailable'}})
+    : route.fulfill({json:{available:true,authenticated:!!state.owner,needsUsername:false,user:state.owner?{id:state.owner,username:state.owner===ownerA?'CloudA':'CloudB'}:null,csrfToken:'test-only',providers:[{id:'google',enabled:true},{id:'github',enabled:true}]}}));
  await context.route('**/api/account/logout',route=>{state.owner='';return route.fulfill({json:{authenticated:false,available:true}});});
  await context.route('**/api/cloud/**',route=>{
   const request=route.request(),path=new URL(request.url()).pathname.split('/').at(-1),writer=request.headers()['x-qq-writer'];
@@ -28,7 +30,7 @@ async function device(owner='') {
   if(request.headers()['x-qq-account']!==state.owner||!state.owner) return send({error:'account_changed'},409);
   if(!saves.has(state.owner)) saves.set(state.owner,{revision:0,payload:null,writer:'',history:[]});
   const row=saves.get(state.owner),body=JSON.parse(request.postData()||'{}');
-  const snapshot=()=>({...row,writer_active:!!row.writer,owns_lease:row.writer===writer,updated_at:new Date().toISOString()});
+  const snapshot=()=>({...row,writer_active:!!row.writer&&!row.expired,owns_lease:row.writer===writer&&!row.expired,updated_at:new Date().toISOString()});
   const credential=body.guest_identity||body.guest_ticket;
   const guest=credential?transfers.get(credential.origin_id):null;
   if(path==='guest-status')return send(guest&&guest.ticket.secret===credential.secret?{status:guest.receipt?(guest.receipt.owner_id===state.owner?'claimed_here':'claimed_elsewhere'):'available',guest_receipt:guest.receipt}:{status:'unregistered',guest_receipt:null});
@@ -39,17 +41,17 @@ async function device(owner='') {
   if(path==='import-guest') {
    if(!guest||guest.ticket.id!==credential.id||guest.ticket.secret!==credential.secret)return send({error:'guest_ticket_not_found'},404);
    if(guest.receipt)return guest.receipt.owner_id===state.owner?send({...snapshot(),already_imported:true,guest_receipt:guest.receipt}):send({error:'guest_already_claimed',guest_receipt:guest.receipt},409);
-   if(row.writer!==body.writer_id)return send({error:'lease_lost'},409);
+   if(row.writer!==body.writer_id||row.expired)return send({error:'lease_lost'},409);
    if(row.revision!==body.base_revision)return send({error:'revision_conflict'},409);
    row.payload=body.payload;row.revision++;row.request_id=body.request_id;guest.imports++;guest.receipt={id:guest.ticket.id,origin_id:credential.origin_id,owner_id:state.owner,revision:row.revision};
    if(state.dropImportReceipt){state.dropImportReceipt=false;return send({error:'network_error'},503);}
    return send({...snapshot(),already_imported:false,guest_receipt:guest.receipt});
   }
   if(path==='save'&&request.method()==='GET') return send(snapshot());
-  if(path==='claim') {if(row.writer&&row.writer!==body.writer_id&&!body.takeover)return send({error:'device_busy'},409);row.writer=body.writer_id;return send(snapshot());}
-  if(path==='lease'||path==='release') {if(row.writer!==body.writer_id)return send({error:'lease_lost'},409);if(path==='release')row.writer='';return send(snapshot());}
+  if(path==='claim') {if(row.writer&&row.writer!==body.writer_id&&!row.expired&&!body.takeover)return send({error:'device_busy'},409);row.writer=body.writer_id;row.expired=false;return send(snapshot());}
+  if(path==='lease'||path==='release') {if(row.writer!==body.writer_id||row.expired)return send({error:'lease_lost'},409);if(path==='release')row.writer='';return send(snapshot());}
   if(path==='save'&&request.method()==='PUT') {
-   if(row.writer!==body.writer_id)return send({error:'lease_lost'},409);
+   if(row.writer!==body.writer_id||row.expired)return send({error:'lease_lost'},409);
    if(row.revision!==body.base_revision)return send({error:'revision_conflict'},409);
    row.payload=body.payload;row.revision++;row.request_id=body.request_id;
    return send({revision:row.revision,request_id:row.request_id,updated_at:new Date().toISOString()});
@@ -81,11 +83,47 @@ try {
  await frame.locator('#logout').click();await wait(a,'guest');await frame.locator('#signed-in').waitFor({state:'hidden'});assert.equal((await inspect(a)).cloud_points,0);checks.push('guest_move_then_logout_starts_new_guest');
  a.owner=ownerB;await a.page.evaluate(()=>window.qqAccount.refresh());await wait(a,'import_choice');await frame.locator('[data-cloud-action=new]').click();await synced(a);assert.equal((await inspect(a)).cloud_points,0);
  await frame.locator('#logout').click();await wait(a,'guest');a.owner=ownerA;await a.page.evaluate(()=>window.qqAccount.refresh());await synced(a);assert.equal((await inspect(a)).cloud_points,123);checks.push('account_switch_and_return_preserves_separate_progress');
+ await a.page.evaluate(()=>{window.qqServices.close(); window.qqLayoutCommand(JSON.stringify({action:'screen',screen:'map'}));});
+ let current=await inspect(a);assert.equal(current.screen,'Map');
+ const activeMap=current.screen_instance;
+ await action(a,'sync');await synced(a);
+ await a.page.evaluate(()=>{
+  window.qqCloudBlockingStates=[];
+  const publish=window.qqCloud.publish;
+  window.qqCloud.publish=raw=>{const state=JSON.parse(raw);if(state.blocked)window.qqCloudBlockingStates.push(state.state);publish(raw);};
+ });
+ const row=saves.get(ownerA);const beforeIdle=row.revision;
+ row.expired=true;
+ const claim=a.page.waitForResponse(response=>response.url().endsWith('/api/cloud/claim')&&response.request().method()==='POST');
+ await a.page.evaluate(()=>window.qqLayoutCommand(JSON.stringify({action:'cloud_heartbeat_fixture'})));
+ assert.equal((await claim).request().postDataJSON().takeover,false,'Idle recovery must not take over another writer');
+ await wait(a,'ready');assert.equal(row.expired,false);assert.equal(row.revision,beforeIdle);
+ assert.equal((await inspect(a)).screen_instance,activeMap,'Heartbeat recovery replaced the map');
+ row.expired=true;
+ await fixture(a,124,true);await synced(a);
+ assert.equal(row.payload.meta_progress.points,124);assert.equal(row.revision,beforeIdle+1);
+ assert.equal((await inspect(a)).screen_instance,activeMap,'Save recovery replaced the map');
+ a.accountOffline=true;await fixture(a,123,true);await wait(a,'offline');
+ assert.equal((await inspect(a)).screen_instance,activeMap,'A temporary auth failure replaced the map');
+ a.accountOffline=false;await action(a,'sync');await synced(a);
+ assert.deepEqual(await a.page.evaluate(()=>window.qqCloudBlockingStates),[],'Safe recovery opened the account gate');
+ checks.push('idle_lease_expiry_and_temporary_auth_error_preserve_live_map_and_sync');
+ row.writer=randomUUID();
+ await a.page.evaluate(()=>window.qqLayoutCommand(JSON.stringify({action:'cloud_heartbeat_fixture'})));
+ await wait(a,'device_busy');await action(a,'takeover');await synced(a);
+ assert.equal((await inspect(a)).screen_instance,activeMap);checks.push('explicit_takeover_of_the_same_revision_preserves_live_map');
  const b=await device(ownerA);await wait(b,'device_busy');await action(b,'takeover');await synced(b);assert.equal((await inspect(b)).cloud_points,123);checks.push('second_device_loads_cloud_and_explicitly_takes_over');
  await fixture(a,222,true);await wait(a,'device_busy');assert.equal(saves.get(ownerA).payload.meta_progress.points,123);
- await action(a,'takeover');await a.page.waitForFunction(()=>['ready','conflict'].includes(window.qqCloud.stateSnapshot().state));if((await a.page.evaluate(()=>window.qqCloud.stateSnapshot().state))==='conflict')await action(a,'local');await synced(a);assert.equal(saves.get(ownerA).payload.meta_progress.points,222);checks.push('old_writer_rejected_and_unsent_progress_preserved');
+ await action(a,'takeover');await a.page.waitForFunction(()=>['ready','conflict'].includes(window.qqCloud.stateSnapshot().state)&&!window.qqCloud.stateSnapshot().busy);
+ if((await a.page.evaluate(()=>window.qqCloud.stateSnapshot().state))==='conflict')await action(a,'local');
+ await synced(a);assert.equal(saves.get(ownerA).payload.meta_progress.points,222);assert.equal((await inspect(a)).screen_instance,activeMap);checks.push('old_writer_rejected_and_explicitly_keeping_local_preserves_live_map');
  a.offline=true;await fixture(a,333,true);await wait(a,'offline');assert.equal((await inspect(a)).cloud_dirty,true);
- await action(b,'takeover');await synced(b);await fixture(b,444,true);await synced(b);assert.equal(saves.get(ownerA).payload.meta_progress.points,444);
+ await action(b,'takeover');await b.page.waitForFunction(()=>['ready','conflict'].includes(window.qqCloud.stateSnapshot().state)&&!window.qqCloud.stateSnapshot().busy);
+ if((await b.page.evaluate(()=>window.qqCloud.stateSnapshot().state))==='conflict')await action(b,'cloud');
+ await synced(b);await fixture(b,444,true);await synced(b);assert.equal(saves.get(ownerA).payload.meta_progress.points,444);
+ a.offline=false;row.expired=true;await action(a,'sync');await wait(a,'conflict');
+ assert.equal((await inspect(a)).screen_instance,activeMap);assert.equal(saves.get(ownerA).payload.meta_progress.points,444);
+ checks.push('expired_lease_with_a_new_remote_revision_requires_explicit_conflict_resolution');
  await a.page.waitForTimeout(1500);await a.page.close();a.offline=false;await a.open();frame=a.page.frameLocator('#qq-service-panel iframe[src^="/account"]');await wait(a,'conflict');assert.equal((await inspect(a)).cloud_points,333);
  await a.page.screenshot({path:resolve(out,'conflict.png')});await action(a,'cloud');await synced(a);assert.equal((await inspect(a)).cloud_points,444);checks.push('offline_restart_preserves_local_conflict_and_explicit_resolution');
  const backup=await a.page.evaluate(()=>window.qqCloud.stateSnapshot().local_backups[0]);assert(backup);await a.page.evaluate(filename=>window.qqCloud.action({id:'restore_local',filename}),backup);await synced(a);assert.equal((await inspect(a)).cloud_points,333);checks.push('discarded_local_conflict_can_be_restored');

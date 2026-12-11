@@ -11,6 +11,7 @@ var _bridge: JavaScriptObject
 var _listener: JavaScriptObject
 var _writer: String = ""
 var _target: String = ""
+var _live_owner: String = ""
 var _epoch: int = 0
 var _busy: bool = false
 var _loading: bool = false
@@ -65,6 +66,7 @@ func _on_account() -> void:
 
 
 func _transition(epoch: int, owner: String) -> void:
+	if owner != _live_owner: _live_owner = ""
 	_loading = true
 	_busy = false
 	if owner == "":
@@ -155,6 +157,7 @@ func request(method: String, path: String, body: Dictionary = {}, owner: String 
 
 func _claim_and_load(takeover: bool, use_remote: bool, epoch: int) -> void:
 	SaveManager.flush_requested_save()
+	var keep_live_run: bool = not use_remote and _live_owner == account_id and SaveManager.active_profile == account_id
 	var legacy_pending: bool = bool(SaveManager.read_profile(account_id).get("settings", {}).get("_cloud_meta", {}).get("guest_import_pending", false))
 	state = "loading"
 	publish()
@@ -191,8 +194,8 @@ func _claim_and_load(takeover: bool, use_remote: bool, epoch: int) -> void:
 		if not _switch_local(account_id): return
 		SaveManager.profile_meta["revision"] = int(remote["revision"])
 	state = "ready"
-	SaveManager.save_game("hub")
-	_refresh_hub()
+	SaveManager.save_game(Game.current_screen_hint if keep_live_run else "hub")
+	if not keep_live_run: _refresh_hub()
 	publish()
 	if bool(SaveManager.profile_meta.get("dirty", false)) or bool(SaveManager.profile_meta.get("guest_import_pending", false)): sync_now()
 
@@ -257,13 +260,42 @@ func _heartbeat() -> void:
 	var epoch: int = _epoch
 	var response: Dictionary = await request("POST", "/api/cloud/lease", {"writer_id": _writer})
 	if epoch != _epoch: return
+	if response.get("error", "") == "lease_lost":
+		await _reclaim_live_lease(epoch)
+		if epoch != _epoch: return
+	elif response.has("error"):
+		_last_error = String(response["error"])
+		state = "offline"
+		if response["error"] in ["login_required", "account_changed"]: AccountSession.refresh()
+	else:
+		_last_error = ""
+		state = "ready"
 	_busy = false
+	publish()
+
+
+func _reclaim_live_lease(epoch: int, takeover: bool = false) -> bool:
+	if account_id == "" or _live_owner != account_id or SaveManager.active_profile != account_id:
+		state = "device_busy"
+		return false
+	# Claiming a lease does not load a profile or replace the current battle or run.
+	var response: Dictionary = await request("POST", "/api/cloud/claim", {"writer_id": _writer, "device_label": "Web / " + OS.get_name(), "takeover": takeover})
+	if epoch != _epoch: return false
 	if response.has("error"):
 		_last_error = String(response["error"])
-		state = "device_busy" if response["error"] == "lease_lost" else "offline"
-		if response["error"] in ["login_required", "account_changed"]: AccountSession.refresh()
-	else: state = "ready"
-	publish()
+		state = "device_busy" if _last_error == "device_busy" else "offline"
+		if _last_error in ["login_required", "account_changed"]: AccountSession.refresh()
+		return false
+	remote = response
+	if int(response.get("revision", -1)) != int(SaveManager.profile_meta.get("revision", 0)):
+		_last_error = "revision_conflict"
+		state = "conflict"
+		return false
+	_last_error = ""
+	_retry_at = 0.0
+	_failures = 0
+	state = "ready"
+	return true
 
 
 func sync_now() -> bool:
@@ -310,14 +342,26 @@ func sync_now() -> bool:
 	SaveManager.save_game(Game.current_screen_hint)
 	var body: Dictionary = {"writer_id": _writer, "base_revision": int(SaveManager.profile_meta.get("revision", 0)), "request_id": SaveManager.profile_meta["pending_request"], "payload": payload}
 	if not legacy_ticket.is_empty(): body["guest_ticket"] = legacy_ticket
-	var response: Dictionary = await request("POST" if not legacy_ticket.is_empty() else "PUT", "/api/cloud/import-guest" if not legacy_ticket.is_empty() else "/api/cloud/save", body)
+	var method: String = "POST" if not legacy_ticket.is_empty() else "PUT"
+	var path: String = "/api/cloud/import-guest" if not legacy_ticket.is_empty() else "/api/cloud/save"
+	var response: Dictionary = await request(method, path, body)
 	if epoch != _epoch: return false
+	if response.get("error", "") == "lease_lost":
+		var reclaimed: bool = await _reclaim_live_lease(epoch)
+		if epoch != _epoch: return false
+		if not reclaimed:
+			_busy = false
+			_delay_sync_retry()
+			publish()
+			return false
+		# Retry the same save, preserving both its original revision and request ID.
+		response = await request(method, path, body)
+		if epoch != _epoch: return false
 	_busy = false
 	if response.has("error"):
 		_last_error = String(response["error"])
-		state = "conflict" if response["error"] == "revision_conflict" else "device_busy" if response["error"] == "lease_lost" else "offline"
-		_failures += 1
-		_retry_at = Time.get_ticks_msec() / 1000.0 + minf(60.0, 5.0 * pow(2.0, mini(4, _failures - 1)))
+		state = "conflict" if response["error"] == "revision_conflict" else "offline"
+		_delay_sync_retry()
 		if state == "conflict":
 			var current: Dictionary = await request("GET", "/api/cloud/save")
 			if epoch != _epoch: return false
@@ -354,6 +398,11 @@ func sync_now() -> bool:
 	return true
 
 
+func _delay_sync_retry() -> void:
+	_failures += 1
+	_retry_at = Time.get_ticks_msec() / 1000.0 + minf(60.0, 5.0 * pow(2.0, mini(4, _failures - 1)))
+
+
 func _uuid() -> String:
 	var hex: String = Crypto.new().generate_random_bytes(16).hex_encode()
 	return "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20, 12)]
@@ -387,6 +436,11 @@ func _action(command: Dictionary) -> void:
 		"cloud": await _claim_and_load(state == "conflict", true, _epoch)
 		"takeover":
 			var epoch: int = _epoch
+			if account_id != "" and _live_owner == account_id and SaveManager.active_profile == account_id:
+				var resumed: bool = await _reclaim_live_lease(epoch, true)
+				if epoch != _epoch: return
+				if resumed: await sync_now()
+				return
 			var latest: Dictionary = await request("GET", "/api/cloud/save")
 			if epoch != _epoch: return
 			if latest.has("error"): return
@@ -470,6 +524,8 @@ func _action(command: Dictionary) -> void:
 
 
 func publish() -> void:
+	if state == "ready" and account_id != "" and SaveManager.active_profile == account_id:
+		_live_owner = account_id
 	var blocked: bool = state in ["loading", "load_error", "import_choice", "guest_choice", "conflict", "device_busy", "local_save_error", "logout_pending", "guest_claimed", "guest_transfer_pending", "guest_cleanup_pending"]
 	if initialized: get_tree().paused = blocked
 	if _bridge != null:

@@ -84,7 +84,10 @@
         if (!/^\/api\/cloud\/(save|history|claim|lease|release|restore|guest-ticket|guest-status|import-guest)$/.test(path) && path !== "/api/account/logout") throw Error();
         const headers = { "X-QQ-Account": owner, "X-QQ-Writer": writer, "X-QQ-Cloud-Version": "2" };
         if (method !== "GET") {
-          const profile = await (await fetch("/api/account", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000) })).json();
+          const response = await fetch("/api/account", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000) });
+          if (!response.ok) throw Error();
+          const profile = await response.json();
+          if (!profile.available) throw Error();
           if (!profile.authenticated || profile.user?.id !== owner) { callback(JSON.stringify({ error: "account_changed" })); return; }
           headers["Content-Type"] = "application/json"; headers["X-CSRF-Token"] = profile.csrfToken;
         }
