@@ -24,6 +24,7 @@ class MonitorTest(unittest.TestCase):
             opener.return_value.open.side_effect = [URLError("timeout"), TimeoutError(), URLError("unreachable")]
             self.assertEqual(external.probe(delay=0), "down")
             self.assertEqual(opener.return_value.open.call_count, 3)
+            self.assertEqual(opener.return_value.open.call_args.args[0].get_header("User-agent"), "QueueQuest-Monitor/1.0")
 
     def test_external_delivers_only_changed_state_or_explicit_test(self):
         with patch.object(external, "send") as sender:

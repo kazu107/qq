@@ -19,9 +19,10 @@ STATUS_JOB = {"Discord status / up": "up", "Discord status / down": "down"}
 
 
 def probe(attempts=3, delay=5):
+    request = Request(ORIGIN + "/health", headers={"User-Agent": "QueueQuest-Monitor/1.0", "Accept": "application/json"})
     for attempt in range(attempts):
         try:
-            with build_opener(NoRedirect()).open(ORIGIN + "/health", timeout=8) as response:
+            with build_opener(NoRedirect()).open(request, timeout=8) as response:
                 body = json.loads(response.read(4096))
                 if response.status == 200 and isinstance(body, dict) and body.get("ok") is True:
                     return "up"
