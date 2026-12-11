@@ -1,5 +1,6 @@
 # Compatible with Windows PowerShell 5.1 for Task Scheduler.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'retention.ps1')
 $homePath = Join-Path $env:LOCALAPPDATA 'QueueQuestBackup'
 $archives = Join-Path $homePath 'archives'
 $hostName = '158.220.74.232'
@@ -11,6 +12,9 @@ $options = @('-n', '-T', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o'
 $format = '^([0-9a-f]{64})  (qq-db-\d{8}T\d{6}Z-[0-9a-f]{8}\.cms)$'
 $latest = $null
 New-Item -ItemType Directory -Force -Path $archives | Out-Null
+if ((Get-Item -LiteralPath $archives).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'Expected a regular QueueQuest archive directory.'
+}
 $lockPath = Join-Path $homePath 'pull.lock'
 $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 try {
@@ -42,8 +46,9 @@ try {
     }
     $timestamp = [DateTime]::ParseExact($latest.Substring(6, 16), 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
     if (([DateTime]::UtcNow - $timestamp).TotalHours -gt 36) { throw 'No backup newer than 36 hours; check the VPS backup timer.' }
+    $retention = Remove-ExpiredQueueQuestArchives -ArchiveDirectory $archives
     $log = Join-Path $homePath 'last-pull.txt'
-    "QUEUEQUEST_PC_COPY_OK at=$([DateTime]::UtcNow.ToString('o')) latest=$latest" | Set-Content -LiteralPath $log
+    "QUEUEQUEST_PC_COPY_OK at=$([DateTime]::UtcNow.ToString('o')) latest=$latest retained=$($retention.retained) removed=$($retention.removed)" | Set-Content -LiteralPath $log
     Get-Content -LiteralPath $log
 } catch {
     "QUEUEQUEST_PC_COPY_FAILED at=$([DateTime]::UtcNow.ToString('o')) $($_.Exception.Message)" |
