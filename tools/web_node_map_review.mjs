@@ -76,11 +76,11 @@ try {
       state = await click(state, 'MapLoadoutButton');
       assert(state.map.loadout_open);
       bounds(state);
-      assert(state.loadout.rows.length > 0 && !state.loadout.horizontal_bar);
+      assert(state.loadout.rows.length === 0 && !state.loadout.horizontal_bar);
       await page.screenshot({ path: resolve(output, `loadout-${viewport.width}x${viewport.height}.png`) });
       state = await click(state, 'MapLoadoutClose');
     } else {
-      assert(state.loadout.rows.length > 0 && !state.loadout.horizontal_bar);
+      assert(state.loadout.rows.length === 0 && !state.loadout.horizontal_bar);
     }
     state = await click(state, 'MapNextChapter');
     assert.equal(state.map.chapter, 7);

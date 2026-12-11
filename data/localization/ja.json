@@ -280,6 +280,7 @@
   "map.return_hub": "ハブに戻る",
   "map.equipped_deck": "装備デッキ",
   "map.card_inventory": "カード一覧",
+  "map.inventory_empty": "未装備のカードはありません",
   "map.relics_none": "遺物: なし",
   "map.relics_text": "遺物: {value}",
   "map.summary.hp": "HP {current} / {max}",

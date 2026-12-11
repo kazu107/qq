@@ -1,9 +1,16 @@
 {
   "scheme": "QQ-MAJOR.MINOR.PATCH",
-  "current_version": "QQ-1.0.1",
+  "current_version": "QQ-1.0.2",
   "history_note_ja": "QQ-0.9.2以前の番号は、正式な番号運用前のGit履歴から再構成した推定版です。",
   "history_note_en": "Versions through QQ-0.9.2 are estimated milestones reconstructed from Git history before formal versioning began.",
   "releases": [
+    {
+      "version": "QQ-1.0.2", "date": "2026-12-12",
+      "title_ja": "マップの未装備カード一覧",
+      "title_en": "Unequipped cards on the map",
+      "changes_ja": ["ランのマップで未装備のカードを1枚ずつ表示し、所持数・装備数の表記をなくしました。装備と解除で表示先が切り替わり、一覧のカード左下にロードアウトコストが表示されます。"],
+      "changes_en": ["The run map lists each unequipped copy separately instead of showing owned and equipped counts. Equipping and removing cards moves them between sections, and inventory cards show their loadout cost in the lower-left corner."]
+    },
     {
       "version": "QQ-1.0.1", "date": "2026-11-20",
       "title_ja": "Web版の公開を自動化",

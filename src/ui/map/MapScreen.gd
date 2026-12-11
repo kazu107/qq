@@ -1,7 +1,6 @@
 extends Control
 
 const LOADOUT_PREVIEW_SIZE: Vector2 = Vector2(92.0, 92.0)
-const LOADOUT_COUNT_ICON_SIZE: Vector2 = Vector2(22.0, 22.0)
 const RUN_SUMMARY_ICON_SIZE: Vector2 = Vector2(22.0, 22.0)
 
 var _run_history_box: VBoxContainer
@@ -24,6 +23,7 @@ var _history_signature: String = ""
 var _equipped_summary_label: Label
 var _equipped_panel: CardHandPanel
 var _inventory_box: LoadoutInventoryGrid
+var _inventory_empty: Label
 var _run_info_banner: RunInfoBanner
 var _developer_panel: DeveloperPanel
 var _enemy_dialog: EnemyEncounterDialog
@@ -148,6 +148,11 @@ func _build_ui() -> void:
 	var inventory_title: Label = Label.new()
 	inventory_title.text = Localization.get_text("map.card_inventory", "Card Inventory")
 	loadout_panel.add_child(inventory_title)
+	_inventory_empty = Label.new()
+	_inventory_empty.name = "LoadoutInventoryEmpty"
+	_inventory_empty.text = Localization.get_text("map.inventory_empty", "No unequipped cards")
+	_inventory_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	loadout_panel.add_child(_inventory_empty)
 
 	var inventory_scroll: ScrollContainer = ScrollContainer.new()
 	inventory_scroll.name = "LoadoutInventoryScroll"
@@ -572,104 +577,66 @@ func _rebuild_loadout_rows() -> void:
 		child.queue_free()
 
 	for entry in Game.get_loadout_entries():
+		var available: int = int(entry["owned_count"]) - int(entry["equipped_count"])
+		if available <= 0:
+			continue
 		var card_id: String = String(entry.get("card_id", ""))
 		var tooltip_context: Dictionary = CardTooltipResolver.build_context(card_id, Game.current_run)
 		var card_def: CardDef = tooltip_context.get("card") as CardDef
 		if card_def == null:
 			continue
-
-		var frame: PanelContainer = PanelContainer.new()
-		frame.name = "LoadoutCardFrame_%s" % card_id
-		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		frame.custom_minimum_size.x = LoadoutInventoryGrid.MIN_CELL_WIDTH
-		frame.mouse_filter = Control.MOUSE_FILTER_PASS
-		frame.add_theme_stylebox_override("panel", _make_loadout_card_stylebox())
-		_inventory_box.add_child(frame)
-
-		var row: VBoxContainer = VBoxContainer.new()
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_theme_constant_override("separation", 10)
-		frame.add_child(row)
-
-		var preview: CardButton = CardButton.new()
-		preview.name = "LoadoutPreview_%s" % card_id
-		preview.set_tile_size(LOADOUT_PREVIEW_SIZE)
-		preview.bind_preview(
-			card_def,
-			card_id,
-			false,
-			"LOAD",
-			tooltip_context.get("comparison") as CardDef
-		)
-		row.add_child(preview)
-		preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-
-		var info_box: VBoxContainer = VBoxContainer.new()
-		info_box.name = "LoadoutCardInfo_%s" % card_id
-		info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info_box.alignment = BoxContainer.ALIGNMENT_CENTER
-		info_box.add_theme_constant_override("separation", 8)
-		row.add_child(info_box)
-
-		var counts_row: HBoxContainer = HBoxContainer.new()
-		counts_row.name = "LoadoutCountRow_%s" % card_id
-		counts_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		counts_row.add_theme_constant_override("separation", 10)
-		info_box.add_child(counts_row)
-		counts_row.add_child(_build_loadout_count_pill("card_owned", int(entry.get("owned_count", 0)), "OwnedCount_%s" % card_id))
-		counts_row.add_child(_build_loadout_count_pill("card_equipped", int(entry.get("equipped_count", 0)), "EquippedCount_%s" % card_id))
-
-		var actions: HBoxContainer = HBoxContainer.new()
-		actions.name = "LoadoutActions_%s" % card_id
-		actions.alignment = BoxContainer.ALIGNMENT_CENTER
-		actions.add_theme_constant_override("separation", 8)
-		actions.visible = false
-		info_box.add_child(actions)
-
-		var equip_button: Button = Button.new()
-		equip_button.name = "EquipButton_%s" % card_id
-		equip_button.text = Localization.get_text("map.equip", "Equip")
-		UiIconHelper.decorate(equip_button, "equip", equip_button.text, true)
-		equip_button.disabled = not bool(entry.get("can_equip", false))
-		equip_button.pressed.connect(_on_equip_card.bind(card_id))
-		actions.add_child(equip_button)
-
-		var sell_value: int = int(entry.get("sell_value", 0))
-		var sell_button: Button = Button.new()
-		sell_button.name = "SellButton_%s" % card_id
-		sell_button.icon = StatIconFactory.get_icon("gold")
-		sell_button.text = Localization.get_textf("map.sell_for", "Sell {amount}", {"amount": sell_value})
-		UiIconHelper.decorate(sell_button, "sell", sell_button.text, true, str(sell_value))
-		sell_button.disabled = not bool(entry.get("can_sell", false))
-		sell_button.pressed.connect(_on_sell_card.bind(card_id))
-		actions.add_child(sell_button)
-		HoverActionReveal.attach(frame, actions)
+		for index: int in available:
+			_add_inventory_card(entry, card_def, tooltip_context.get("comparison") as CardDef, index)
+	_inventory_empty.visible = _inventory_box.get_child_count() == 0
 
 
-func _build_loadout_count_pill(icon_id: String, count: int, node_name: String) -> HBoxContainer:
-	var pill: HBoxContainer = HBoxContainer.new()
-	pill.name = node_name
-	pill.alignment = BoxContainer.ALIGNMENT_CENTER
-	pill.add_theme_constant_override("separation", 4)
-	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _add_inventory_card(entry: Dictionary, card_def: CardDef, comparison: CardDef, index: int) -> void:
+	var card_id: String = card_def.id
+	var key: String = "%s_%d" % [card_id, index]
+	var frame: PanelContainer = PanelContainer.new()
+	frame.name = "LoadoutCardFrame_%s" % key
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.custom_minimum_size.x = LoadoutInventoryGrid.MIN_CELL_WIDTH
+	frame.mouse_filter = Control.MOUSE_FILTER_PASS
+	frame.add_theme_stylebox_override("panel", _make_loadout_card_stylebox())
+	_inventory_box.add_child(frame)
 
-	var icon: TextureRect = TextureRect.new()
-	icon.name = "%sIcon" % node_name
-	icon.custom_minimum_size = LOADOUT_COUNT_ICON_SIZE
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.texture = StatIconFactory.get_icon(icon_id)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_child(icon)
+	var row: VBoxContainer = VBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	frame.add_child(row)
 
-	var value_label: Label = Label.new()
-	value_label.name = "%sValue" % node_name
-	value_label.text = str(count)
-	value_label.add_theme_font_size_override("font_size", 18)
-	value_label.add_theme_color_override("font_color", Color(0.92, 0.94, 0.88, 1.0))
-	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_child(value_label)
-	return pill
+	var preview: CardButton = CardButton.new()
+	preview.name = "LoadoutPreview_%s" % key
+	preview.set_tile_size(LOADOUT_PREVIEW_SIZE)
+	preview.bind_preview(card_def, card_id, false, "LOAD", comparison, int(entry["loadout_cost"]))
+	row.add_child(preview)
+	preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+	var actions: HBoxContainer = HBoxContainer.new()
+	actions.name = "LoadoutActions_%s" % key
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 8)
+	actions.visible = false
+	row.add_child(actions)
+
+	var equip_button: Button = Button.new()
+	equip_button.name = "EquipButton_%s" % key
+	equip_button.text = Localization.get_text("map.equip", "Equip")
+	UiIconHelper.decorate(equip_button, "equip", equip_button.text, true)
+	equip_button.disabled = not bool(entry.get("can_equip", false))
+	equip_button.pressed.connect(_on_equip_card.bind(card_id))
+	actions.add_child(equip_button)
+
+	var sell_value: int = int(entry.get("sell_value", 0))
+	var sell_button: Button = Button.new()
+	sell_button.name = "SellButton_%s" % key
+	sell_button.text = Localization.get_textf("map.sell_for", "Sell {amount}", {"amount": sell_value})
+	UiIconHelper.decorate(sell_button, "sell", sell_button.text, true, str(sell_value))
+	sell_button.disabled = not bool(entry.get("can_sell", false))
+	sell_button.pressed.connect(_on_sell_card.bind(card_id))
+	actions.add_child(sell_button)
+	HoverActionReveal.attach(frame, actions)
 
 
 func _make_loadout_card_stylebox() -> StyleBoxFlat:

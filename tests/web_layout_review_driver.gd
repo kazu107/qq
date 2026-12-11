@@ -582,9 +582,13 @@ func _open_screen(screen: String) -> void:
 				{"id": 1000000003, "name": "BOT 3", "starterId": "balanced"},
 			], true, "")
 			SceneRouter.go_to_online_lobby()
-		"map", "map_extended":
+		"map", "map_extended", "map_loadout":
 			Game.start_new_run("balanced", 4242)
 			if screen == "map_extended": Game.current_run.map_state = MapGenerator.new().generate_run(4242, 4)
+			if screen == "map_loadout":
+				Game.current_run.player_cards.assign(Game.current_run.equipped_cards)
+				var card_id: String = Game.current_run.equipped_cards[0]
+				Game.current_run.player_cards.append_array([card_id, card_id])
 			SceneRouter.go_to_map()
 		"event_later", "event_saved_empty", "event_fallback":
 			_open_later_event(screen)
@@ -1181,8 +1185,12 @@ func _inspect() -> Dictionary:
 				if actions != null:
 					var slot: Control = frame.find_child("HoverActionsSlot", true, false) as Control
 					var preview: CardButton = frame.find_child("*LoadoutPreview*", true, false) as CardButton
+					var cost_badge: ColorRect = preview.get_node_or_null("LoadoutCostBadge") as ColorRect if preview != null else null
 					rows.append({"name": String(frame.name), "rect": _rect_values(frame.get_global_rect()), "actions": actions.visible,
 						"buttons": actions.get_child_count(), "equip_rect": _rect_values((actions.get_child(0) as Control).get_global_rect()),
+						"id": preview.runtime_id if preview != null else "", "cost": (cost_badge.get_node("LoadoutCost") as Label).text if cost_badge != null and cost_badge.visible else "",
+						"cost_rect": _rect_values(cost_badge.get_rect()) if cost_badge != null and cost_badge.visible else [],
+						"art_rect": _rect_values(preview.get_art_rect()) if preview != null else [],
 						"minimum": _point_values(frame.get_combined_minimum_size()), "actions_minimum": _point_values(actions.get_combined_minimum_size()),
 						"slot_minimum": _point_values(slot.custom_minimum_size) if slot != null else [],
 						"preview_rect": _rect_values(preview.get_global_rect()) if preview != null else []})

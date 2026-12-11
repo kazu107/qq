@@ -13,10 +13,14 @@ func _run() -> void:
 			card.set_tile_size(Vector2.ONE * width)
 			add_child(card)
 			var card_def: CardDef = Database.get_card(card_id)
-			card.bind_preview(card_def, "layout")
+			card.bind_preview(card_def, "layout", false, "", null, 0)
 			await get_tree().process_frame
 			if not _valid_layout(card, width):
 				_fail("preview layout at %spx: %s" % [width, card_id])
+				return
+			var loadout_badge: ColorRect = card.get_node("LoadoutCostBadge") as ColorRect
+			if not loadout_badge.visible or (loadout_badge.get_node("LoadoutCost") as Label).text != "0":
+				_fail("zero loadout cost is missing")
 				return
 			var original_size: Vector2 = card.size
 			var state: CardRuntimeState = CardRuntimeState.new()
@@ -29,7 +33,7 @@ func _run() -> void:
 					state.begin_prepare()
 				card.bind(card_def, state, mode == 0)
 				await get_tree().process_frame
-				if card.size != original_size or not _valid_layout(card, width):
+				if loadout_badge.visible or card.size != original_size or not _valid_layout(card, width):
 					_fail("live state changed bounds or misplaced information: %s/%s/%s" % [width, card_id, mode])
 					return
 				var shade: ColorRect = card.get_node("CooldownShade") as ColorRect
@@ -70,14 +74,17 @@ func _valid_layout(card: CardButton, width: float) -> bool:
 		if rect.end.y > art.position.y or not bounds.encloses(rect):
 			return false
 	var overlays: Array[Rect2] = []
-	for path: String in ["CostBadge", "MetaBadge", "TimingBadge", "TimelineNextBadge"]:
-		var control: Control = card.get_node(path) as Control
-		if not control.is_visible_in_tree():
+	for path: String in ["CostBadge", "MetaBadge", "TimingBadge", "TimelineNextBadge", "LoadoutCostBadge"]:
+		var control: Control = card.get_node_or_null(path) as Control
+		if control == null or not control.is_visible_in_tree():
 			continue
 		var rect: Rect2 = control.get_rect()
 		if not bounds.encloses(rect) or not art.intersects(rect):
 			return false
-		if path != "CostBadge" and not art.encloses(rect):
+		if path == "LoadoutCostBadge":
+			if not is_equal_approx(rect.position.x, art.position.x) or rect.position.y < art.get_center().y or rect.end.y > name_bar.position.y:
+				return false
+		elif path != "CostBadge" and not art.encloses(rect):
 			return false
 		for other: Rect2 in overlays:
 			if rect.intersects(other):

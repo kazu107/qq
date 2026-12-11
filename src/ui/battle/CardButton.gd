@@ -11,6 +11,7 @@ const NAME_BAR_COLOR := Color(0.03, 0.04, 0.06, 0.84)
 const BADGE_DARK := Color(0.07, 0.08, 0.10, 0.88)
 const BADGE_ACTIVE := Color(0.16, 0.44, 0.70, 0.92)
 const COST_BADGE_COLOR := Color(0.12, 0.72, 0.32, 0.96)
+const LOADOUT_COST_BADGE_COLOR := Color(0.88, 0.61, 0.20, 0.98)
 const TEXT_LIGHT := Color(0.97, 0.96, 0.93, 1.0)
 const COOLDOWN_SHADE := Color(0.01, 0.02, 0.03, 0.70)
 const PROGRESS_EDGE := Color(1.0, 0.95, 0.72, 0.38)
@@ -69,6 +70,8 @@ var _state_badge: ColorRect
 var _state_label: Label
 var _cost_badge: ColorRect
 var _cost_label: Label
+var _loadout_cost_badge: ColorRect
+var _loadout_cost_label: Label
 var _meta_badge: ColorRect
 var _meta_label: Label
 var _timeline_next_badge: ColorRect
@@ -207,7 +210,8 @@ func bind_preview(
 	preview_id: String,
 	click_enabled: bool = false,
 	badge_text: String = "CARD",
-	comparison_card_def: CardDef = null
+	comparison_card_def: CardDef = null,
+	loadout_cost: int = -1
 ) -> void:
 	_ensure_visuals()
 	_comparison_card_override = comparison_card_def
@@ -219,6 +223,12 @@ func bind_preview(
 	_art_rect.texture = _get_card_texture(card_def.id)
 	_set_card_name(card_def.name)
 	_set_cost_value(card_def.active_slot_cost)
+	if loadout_cost >= 0:
+		if _loadout_cost_badge == null:
+			_loadout_cost_badge = _create_cost_badge("LoadoutCostBadge", "LoadoutCost", LOADOUT_COST_BADGE_COLOR)
+			_loadout_cost_label = _loadout_cost_badge.get_node("LoadoutCost") as Label
+		_loadout_cost_badge.show()
+		_loadout_cost_label.text = str(loadout_cost)
 	_set_card_face_data(card_def)
 	_state_label.text = ""
 	_state_badge.visible = false
@@ -231,6 +241,8 @@ func bind_preview(
 	_set_mouse_cursor(_can_use)
 	_set_recovery_ratio(1.0)
 	_bind_cached_tooltips(card_def)
+	if _loadout_cost_badge != null:
+		_refresh_card_face()
 
 
 func bind_balance_preview(card_def: CardDef, comparison: CardDef) -> void:
@@ -514,28 +526,12 @@ func _ensure_visuals() -> void:
 	_configure_overlay(_state_label)
 	_state_badge.add_child(_state_label)
 
-	_cost_badge = ColorRect.new()
-	_cost_badge.name = "CostBadge"
+	_cost_badge = _create_cost_badge("CostBadge", "Cost", COST_BADGE_COLOR)
 	_cost_badge.offset_left = -5.0
 	_cost_badge.offset_top = -5.0
 	_cost_badge.offset_right = 25.0
 	_cost_badge.offset_bottom = 25.0
-	_cost_badge.color = COST_BADGE_COLOR
-	_configure_overlay(_cost_badge)
-	add_child(_cost_badge)
-
-	_cost_label = Label.new()
-	_cost_label.name = "Cost"
-	_cost_label.anchor_right = 1.0
-	_cost_label.anchor_bottom = 1.0
-	_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_cost_label.add_theme_color_override("font_color", Color(0.95, 1.0, 0.88, 1.0))
-	_cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.88))
-	_cost_label.add_theme_constant_override("outline_size", 3)
-	_cost_label.add_theme_font_size_override("font_size", 16)
-	_configure_overlay(_cost_label)
-	_cost_badge.add_child(_cost_label)
+	_cost_label = _cost_badge.get_node("Cost") as Label
 
 	_meta_badge = ColorRect.new()
 	_meta_badge.name = "MetaBadge"
@@ -711,7 +707,8 @@ func _set_card_face_data(card_def: CardDef) -> void:
 func _refresh_card_face() -> void:
 	if _effect_strip == null or _name_bar == null:
 		return
-	var key: Array = [size, _tile_size, _face_revision, _name_label.text, _meta_badge.visible, _timeline_next_badge.visible]
+	var show_loadout_cost: bool = _loadout_cost_badge != null and _loadout_cost_badge.visible
+	var key: Array = [size, _tile_size, _face_revision, _name_label.text, _meta_badge.visible, _timeline_next_badge.visible, show_loadout_cost]
 	if key == _face_layout_key:
 		return
 	_face_layout_key = key
@@ -740,6 +737,9 @@ func _refresh_card_face() -> void:
 	var row_y: float = art.position.y + 5.0
 	_place_rect(_cost_badge, Rect2(art.position + Vector2(0.0, -3.0), Vector2.ONE * cost_width))
 	_cost_label.add_theme_font_size_override("font_size", 16 if resolved_width >= 112.0 else 14)
+	if show_loadout_cost:
+		_place_rect(_loadout_cost_badge, Rect2(Vector2(art.position.x, art.end.y - cost_width + 3.0), Vector2.ONE * cost_width))
+		_loadout_cost_label.add_theme_font_size_override("font_size", _cost_label.get_theme_font_size("font_size"))
 	var meta_width: float = minf(62.0, resolved_width - cost_width - 8.0)
 	if resolved_width >= 112.0:
 		meta_width = clampf(resolved_width * 0.4, 44.0, 62.0)
@@ -869,11 +869,34 @@ func _fit_name_label_to_text() -> void:
 	_name_label.add_theme_font_size_override("font_size", chosen_size)
 
 
+func _create_cost_badge(badge_name: String, label_name: String, badge_color: Color) -> ColorRect:
+	var badge: ColorRect = ColorRect.new()
+	badge.name = badge_name
+	badge.color = badge_color
+	_configure_overlay(badge)
+	add_child(badge)
+	var label: Label = Label.new()
+	label.name = label_name
+	label.anchor_right = 1.0
+	label.anchor_bottom = 1.0
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color(0.95, 1.0, 0.88, 1.0))
+	label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.88))
+	label.add_theme_constant_override("outline_size", 3)
+	label.add_theme_font_size_override("font_size", 16)
+	_configure_overlay(label)
+	badge.add_child(label)
+	return badge
+
+
 func _set_cost_value(cost: int) -> void:
 	if _cost_badge == null or _cost_label == null:
 		return
 	_cost_badge.visible = true
 	_cost_label.text = "%d" % maxi(0, cost)
+	if _loadout_cost_badge != null:
+		_loadout_cost_badge.hide()
 
 
 func _apply_frame(border_color: Color, border_width: int = 2, overlay_width: int = 4) -> void:

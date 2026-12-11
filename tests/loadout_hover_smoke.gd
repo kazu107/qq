@@ -59,8 +59,9 @@ func _run() -> void:
 		last_reveal.update_for_control(panel._buttons[0])
 		_check(not last_remove.visible, "Preparation lock must hide deck close actions")
 		var prefix: String = "Arena" if arena else ""
-		var frame: PanelContainer = screen.find_child(prefix + "LoadoutCardFrame_quick_slash", true, false) as PanelContainer
-		var actions: HBoxContainer = screen.find_child(prefix + "LoadoutActions_quick_slash", true, false) as HBoxContainer
+		var key: String = "quick_slash" if arena else "quick_slash_0"
+		var frame: PanelContainer = screen.find_child(prefix + "LoadoutCardFrame_" + key, true, false) as PanelContainer
+		var actions: HBoxContainer = screen.find_child(prefix + "LoadoutActions_" + key, true, false) as HBoxContainer
 		var frame_reveal: HoverActionReveal = frame.get_node("HoverActionReveal") as HoverActionReveal
 		_check(actions.get_child_count() == 2, "Inventory must contain only equip and sell actions")
 		frame_reveal.update_for_control(frame)

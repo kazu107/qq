@@ -97,7 +97,7 @@ func _assert_map_scene() -> void:
 		_fail("Map/facility smoke failed: map scene did not render step nodes")
 	elif equipped_deck == null or equipped_deck.get_child_count() == 0:
 		_fail("Map/facility smoke failed: map scene did not render equipped loadout")
-	elif inventory_box == null or inventory_box.get_child_count() == 0:
+	elif inventory_box == null:
 		_fail("Map/facility smoke failed: map scene did not render inventory rows")
 	elif battle_summary_box == null:
 		_fail("Map/facility smoke failed: map scene did not render the run battle summary")
@@ -154,36 +154,43 @@ func _assert_map_scene() -> void:
 
 
 func _assert_map_loadout_inventory(map_scene: Control) -> void:
-	var entries: Array[Dictionary] = Game.get_loadout_entries()
-	if entries.is_empty():
-		_fail("Map/facility smoke failed: loadout entries were empty")
+	var run: RunState = Game.current_run
+	var original: Array[String] = run.player_cards.duplicate()
+	var inventory: LoadoutInventoryGrid = map_scene.find_child("LoadoutInventory", true, false) as LoadoutInventoryGrid
+	var empty_label: Label = map_scene.find_child("LoadoutInventoryEmpty", true, false) as Label
+	run.player_cards.assign(run.equipped_cards)
+	map_scene.call("_rebuild_loadout_rows")
+	if inventory.get_child_count() != 0 or empty_label == null or not empty_label.visible:
+		_fail("Map/facility smoke failed: fully equipped cards must leave an empty inventory")
 		return
-	var entry: Dictionary = entries[0]
-	var card_id: String = String(entry.get("card_id", ""))
-	var frame: PanelContainer = map_scene.find_child("LoadoutCardFrame_%s" % card_id, true, false) as PanelContainer
-	var preview: CardButton = map_scene.find_child("LoadoutPreview_%s" % card_id, true, false) as CardButton
-	var info_box: VBoxContainer = map_scene.find_child("LoadoutCardInfo_%s" % card_id, true, false) as VBoxContainer
-	var count_row: HBoxContainer = map_scene.find_child("LoadoutCountRow_%s" % card_id, true, false) as HBoxContainer
-	var owned_icon: TextureRect = map_scene.find_child("OwnedCount_%sIcon" % card_id, true, false) as TextureRect
-	var equipped_icon: TextureRect = map_scene.find_child("EquippedCount_%sIcon" % card_id, true, false) as TextureRect
-	var owned_value: Label = map_scene.find_child("OwnedCount_%sValue" % card_id, true, false) as Label
-	var equipped_value: Label = map_scene.find_child("EquippedCount_%sValue" % card_id, true, false) as Label
-	var actions: HBoxContainer = map_scene.find_child("LoadoutActions_%s" % card_id, true, false) as HBoxContainer
-	var sell_button: Button = map_scene.find_child("SellButton_%s" % card_id, true, false) as Button
-	if frame == null or info_box == null or count_row == null:
-		_fail("Map/facility smoke failed: map loadout card frame should render count-only info")
+	var card_id: String = run.equipped_cards[0]
+	run.player_cards.append_array([card_id, card_id])
+	map_scene.call("_rebuild_loadout_rows")
+	if inventory.get_child_count() != 2 or empty_label.visible:
+		_fail("Map/facility smoke failed: inventory must show each unequipped duplicate")
+		return
+	var key: String = "%s_0" % card_id
+	var frame: PanelContainer = inventory.get_node_or_null("LoadoutCardFrame_%s" % key) as PanelContainer
+	var preview: CardButton = map_scene.find_child("LoadoutPreview_%s" % key, true, false) as CardButton
+	var duplicate: CardButton = map_scene.find_child("LoadoutPreview_%s_1" % card_id, true, false) as CardButton
+	var actions: HBoxContainer = map_scene.find_child("LoadoutActions_%s" % key, true, false) as HBoxContainer
+	var sell_button: Button = map_scene.find_child("SellButton_%s" % key, true, false) as Button
+	if frame == null or duplicate == null or duplicate.runtime_id != card_id:
+		_fail("Map/facility smoke failed: duplicates need distinct card tiles")
 		return
 	if preview == null or not _tooltip_mentions_loadout_cost(preview.tooltip_text):
 		_fail("Map/facility smoke failed: map loadout card tooltip should include loadout cost")
 		return
-	if owned_icon == null or owned_icon.texture == null or equipped_icon == null or equipped_icon.texture == null:
-		_fail("Map/facility smoke failed: map loadout counts should render icons")
+	if map_scene.find_child("OwnedCount_*", true, false) != null or map_scene.find_child("EquippedCount_*", true, false) != null:
+		_fail("Map/facility smoke failed: inventory must not display counts")
 		return
-	if owned_value == null or owned_value.text != str(int(entry.get("owned_count", 0))):
-		_fail("Map/facility smoke failed: map loadout owned count should render as a number")
+	var loadout_badge: Label = preview.get_node_or_null("LoadoutCostBadge/LoadoutCost") as Label
+	var slot_badge: Label = preview.get_node("CostBadge/Cost") as Label
+	if loadout_badge == null or loadout_badge.text != str(Database.get_card(card_id).loadout_cost) or slot_badge.text != str(Database.get_card(card_id).active_slot_cost):
+		_fail("Map/facility smoke failed: inventory must show the loadout cost separately from slot cost")
 		return
-	if equipped_value == null or equipped_value.text != str(int(entry.get("equipped_count", 0))):
-		_fail("Map/facility smoke failed: map loadout equipped count should render as a number")
+	if (map_scene.find_child("EquippedDeck", true, false) as CardHandPanel).find_child("LoadoutCostBadge", true, false) != null:
+		_fail("Map/facility smoke failed: equipped deck must not show loadout cost badges")
 		return
 	if actions == null or actions.get_child_count() != 2 or map_scene.find_child("UnequipButton_%s" % card_id, true, false) != null:
 		_fail("Map/facility smoke failed: inventory should render only equip and sell buttons")
@@ -191,8 +198,8 @@ func _assert_map_loadout_inventory(map_scene: Control) -> void:
 	if sell_button == null or sell_button.icon == null or sell_button.text == "":
 		_fail("Map/facility smoke failed: map loadout sell button should render a gold icon and value")
 		return
-	if actions.get_parent().get_parent() != info_box or actions.get_parent().get_index() <= count_row.get_index():
-		_fail("Map/facility smoke failed: map loadout actions should sit below the count row")
+	if actions.get_parent().get_parent() != preview.get_parent() or actions.get_parent().get_index() <= preview.get_index():
+		_fail("Map/facility smoke failed: map loadout actions should sit below the card")
 		return
 	if actions.visible:
 		_fail("Map/facility smoke failed: map loadout actions should be hidden before hover")
@@ -214,6 +221,8 @@ func _assert_map_loadout_inventory(map_scene: Control) -> void:
 	if actions.visible:
 		_fail("Map/facility smoke failed: map loadout actions should hide only after leaving the frame")
 		return
+	run.player_cards.assign(original)
+	map_scene.call("_rebuild_loadout_rows")
 
 
 func _assert_map_battle_summary_with_history() -> void:

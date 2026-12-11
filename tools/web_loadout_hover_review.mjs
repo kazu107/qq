@@ -39,11 +39,30 @@ try {
   for (const { screen, size } of sizes.flatMap(size => ['map', 'arena'].map(screen => ({ screen, size })))) {
     await page.setViewportSize(size);
     await page.mouse.move(1, 1);
-    let state = await inspect(screen);
+    let state = await inspect(screen === 'map' ? 'map_loadout' : screen);
+    if (screen === 'map' && state.map.drawer) {
+      const open = state.controls.find(item => item.name === 'MapLoadoutButton');
+      assert(open, 'Missing loadout drawer button');
+      await page.mouse.click(...point(open.rect, state));
+      state = await inspect();
+      assert(state.map.loadout_open);
+    }
     assert(state.loadout.cards.every(card => !card.close));
     assert(state.loadout.rows.every(row => !row.actions && row.buttons === 2));
     const initialCount = state.loadout.cards.length;
     const initialCard = state.loadout.cards[0];
+    const initialRows = state.loadout.rows.length;
+    if (screen === 'map') {
+      assert.equal(initialRows, 2);
+      assert(state.loadout.rows.every(row => row.id === initialCard.id && row.cost === '2'));
+      assert.equal(new Set(state.loadout.rows.map(row => row.name)).size, 2);
+      for (const row of state.loadout.rows) {
+        assert.equal(row.cost_rect[0], row.art_rect[0]);
+        assert(row.cost_rect[1] > row.art_rect[1] + row.art_rect[3] / 2);
+      }
+    } else {
+      assert(state.loadout.rows.every(row => row.cost === ''), 'Arena acquired the map-only badge');
+    }
     await page.mouse.move(...point(initialCard.rect, state));
     state = await inspect();
     assert(state.loadout.cards[0].close, `${screen}: missing hover close`);
@@ -59,7 +78,8 @@ try {
     await page.mouse.click(...point(state.loadout.cards[0].close_rect, state));
     state = await inspect();
     assert.equal(state.loadout.cards.length, initialCount - 1);
-    const rowName = `${screen === 'arena' ? 'Arena' : ''}LoadoutCardFrame_${initialCard.id}`;
+    if (screen === 'map') assert.equal(state.loadout.rows.length, initialRows + 1);
+    const rowName = screen === 'arena' ? `ArenaLoadoutCardFrame_${initialCard.id}` : `LoadoutCardFrame_${initialCard.id}_0`;
     let row = state.loadout.rows.find(item => item.name === rowName);
     assert(row, 'Unequipped card vanished from owned inventory');
     const frameBefore = row.rect;
@@ -80,6 +100,7 @@ try {
     await page.mouse.click(...point(row.equip_rect, state));
     state = await inspect();
     assert.equal(state.loadout.cards.length, initialCount, 'Inventory equip button failed');
+    if (screen === 'map') assert.equal(state.loadout.rows.length, initialRows);
     await page.mouse.move(1, 1);
     state = await inspect();
     assert(state.loadout.rows.every(item => !item.actions) && state.loadout.cards.every(card => !card.close), 'Actions stuck after cursor exited');
