@@ -1,0 +1,18 @@
+[Unit]
+Description=Check QueueQuest operational health and notify Discord
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+StateDirectory=queuequest-monitor
+StateDirectoryMode=0700
+LoadCredential=discord:/etc/queuequest-monitor/discord.url
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/queuequest-monitor/vps.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+TimeoutStartSec=1min

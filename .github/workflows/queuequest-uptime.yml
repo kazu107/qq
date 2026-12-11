@@ -1,0 +1,75 @@
+name: QueueQuest external alerts
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: Send a labelled Discord test message
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: [Account and signaling tests, Publish Web PCK to R2]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: queuequest-alert-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || 'uptime' }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.repository == 'kazu107/qq' && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' && vars.QQ_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      status: ${{ steps.probe.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: probe
+        run: python3 ops/queuequest-monitor/external.py probe
+
+  notify:
+    name: Discord status / ${{ needs.probe.outputs.status }}
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Send outage or recovery on status change
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QQ_DISCORD_WEBHOOK: ${{ secrets.QQ_DISCORD_WEBHOOK }}
+          STATUS: ${{ needs.probe.outputs.status }}
+          SEND_TEST: ${{ inputs.test_notification }}
+        run: |
+          args=()
+          if [[ "$SEND_TEST" == true ]]; then args+=(--test); fi
+          python3 ops/queuequest-monitor/external.py notify "$STATUS" "${args[@]}"
+
+  ci-alert:
+    if: >-
+      github.repository == 'kazu107/qq' && vars.QQ_MONITOR_ENABLED == 'true' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == 'kazu107/qq' && github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # Never check out or execute the triggering workflow's code with the webhook secret.
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Report blocked deployment
+        env:
+          QQ_DISCORD_WEBHOOK: ${{ secrets.QQ_DISCORD_WEBHOOK }}
+        run: python3 ops/queuequest-monitor/external.py ci
