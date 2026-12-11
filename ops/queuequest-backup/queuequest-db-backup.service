@@ -1,0 +1,13 @@
+[Unit]
+Description=Create and encrypt a QueueQuest PostgreSQL backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+RuntimeDirectory=queuequest-backup
+RuntimeDirectoryMode=0700
+ExecStart=/opt/queuequest-backup/backup.sh
+TimeoutStartSec=5min
+Nice=10

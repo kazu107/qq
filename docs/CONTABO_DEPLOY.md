@@ -12,6 +12,7 @@ Production: `https://masterqueue.kazu107.xyz`. The `QueueQuest` Coolify project 
 
 ## Maintenance
 
+- PostgreSQL backup and isolated recovery checks are documented in [QueueQuest database backup](../ops/queuequest-backup/README.md). Web image rollback is separate from database recovery.
 - `curl -fsS https://masterqueue.kazu107.xyz/contabo-release.json` reports the running commit and manifest.
 - `systemctl status queuequest-autodeploy.timer` shows the schedule; `journalctl -u queuequest-autodeploy.service` shows outcomes. Run one normal check immediately with `systemctl start queuequest-autodeploy.service`.
 - A failed deployment is held in `/opt/queuequest-deploy/failed-commit`. Review the failure and the state of the web image before clearing the marker and retrying. The tagged image `queuequest-release:rollback` is retained locally.

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily encrypted QueueQuest PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
